@@ -6,7 +6,10 @@ Run from the repo root:   python analyze_results.py
   analys_length.py / analys_smooth.py (F_S skips zero-length segments and |cos| > 1).
 - F_T is the time stored by the runner (search, plus node reduction and Bezier for MultiRRT).
 - Statistics use successful runs only; the success rate counts every attempted seed.
-- Writes results/summary.csv and results/figures/scen<N>_boxplots.png.
+- Compares with the paper using MEANS: the paper's own plotting code (original_code/analys_*.py)
+  draws the mean as the central line, a box of mean +/- 0.52 std, and whiskers at min and max.
+- Writes results/summary.csv, results/figures/scen<N>_boxplots.png (median and quartiles)
+  and results/figures/scen<N>_paperstyle.png (drawn with the paper's rule).
 """
 import csv
 import glob
@@ -18,6 +21,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy import stats as sps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 METHODS = ["rrtstar", "rrtsmart", "multirrt", "multirrt_a75"]
@@ -78,6 +82,22 @@ def stats(values):
     return float(np.median(a)), float(np.mean(a)), float(np.std(a))
 
 
+def paper_style_boxes(groups):
+    """Boxes drawn the way the released analys_*.py does: line = mean,
+    box = mean +/- 0.52 std (30th to 70th percentile of a fitted normal), whiskers = min and max."""
+    out = []
+    for g in groups:
+        a = np.array(g, dtype=float)
+        a = a[~np.isnan(a)]
+        if len(a) == 0:
+            print("warning: empty group in paper-style plot")
+            a = np.array([0.0])
+        m, sd = a.mean(), a.std()
+        out.append(dict(med=m, q1=m + sd * sps.norm.ppf(0.3), q3=m + sd * sps.norm.ppf(0.7),
+                        whislo=a.min(), whishi=a.max()))
+    return out
+
+
 def main():
     summary, data = [], {}
     for scen in (1, 2):
@@ -106,7 +126,7 @@ def main():
             "%.3f (%.3f±%.3f)" % (r["F_S_median"], r["F_S_mean"], r["F_S_std"]),
             "%.1f (%.1f±%.1f)" % (r["F_T_median"], r["F_T_mean"], r["F_T_std"])))
 
-    print("\nRatios of my medians to MultiRRT 60 (paper values read by eye in brackets):")
+    print("\nRatios of my MEANS to MultiRRT 60 (the paper's plot line is the mean; paper values read by eye in brackets):")
     for scen in (1, 2):
         mine = {r["method"]: r for r in summary if r["scenario"] == scen}
         if "multirrt" not in mine:
@@ -118,9 +138,9 @@ def main():
             pb, pm = PAPER[scen][base], PAPER[scen]["multirrt"]
             print("scen %d, %-10s F_S x%.1f [paper x%.1f]   F_L x%.2f [paper x%.2f]   F_T x%.1f [paper x%.1f]" % (
                 scen, LABELS[base],
-                mine[base]["F_S_median"] / ref["F_S_median"], pb[1] / pm[1],
-                mine[base]["F_L_median"] / ref["F_L_median"], pb[0] / pm[0],
-                mine[base]["F_T_median"] / ref["F_T_median"], pb[2] / pm[2]))
+                mine[base]["F_S_mean"] / ref["F_S_mean"], pb[1] / pm[1],
+                mine[base]["F_L_mean"] / ref["F_L_mean"], pb[0] / pm[0],
+                mine[base]["F_T_mean"] / ref["F_T_mean"], pb[2] / pm[2]))
 
     os.makedirs(os.path.join(HERE, "results", "figures"), exist_ok=True)
     with open(os.path.join(HERE, "results", "summary.csv"), "w", newline="") as f:
@@ -138,9 +158,25 @@ def main():
             ax.set_xticks(range(1, len(present) + 1))
             ax.set_xticklabels(["%s\n(n=%d)" % (LABELS[m], len(data[(scen, m)])) for m in present], fontsize=8)
             ax.set_title(title)
+            if k == 2:
+                ax.set_yscale("log")  # RRT*-Smart is ~100x slower than MultiRRT
         fig.suptitle("Scenario %d (successful runs only)" % scen)
         fig.tight_layout()
         fig.savefig(os.path.join(HERE, "results", "figures", "scen%d_boxplots.png" % scen), dpi=150)
+        plt.close(fig)
+    for scen in (1, 2):
+        present = [m for m in METHODS if (scen, m) in data and data[(scen, m)]]
+        if not present:
+            continue
+        fig, axes = plt.subplots(1, 3, figsize=(13, 4))
+        for k, (ax, title) in enumerate(zip(axes, ["Path length F_L [m]", "Smooth score F_S [rad]", "Computation time F_T [s]"])):
+            ax.bxp(paper_style_boxes([[r[k] for r in data[(scen, m)]] for m in present]), showfliers=False)
+            ax.set_xticklabels(["%s\n(n=%d)" % (LABELS[m], len(data[(scen, m)])) for m in present], fontsize=8)
+            ax.set_title(title)
+            ax.grid(axis="y")
+        fig.suptitle("Scenario %d, paper's plotting rule: line = mean, box = mean +/- 0.52 std, whiskers = min/max" % scen, fontsize=10)
+        fig.tight_layout()
+        fig.savefig(os.path.join(HERE, "results", "figures", "scen%d_paperstyle.png" % scen), dpi=150)
         plt.close(fig)
     print("\nSaved results/summary.csv and results/figures/")
 
