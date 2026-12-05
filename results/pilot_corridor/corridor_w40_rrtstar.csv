@@ -1,0 +1,2 @@
+scenario,method,angle_deg,seed,status,F_L,F_S,F_T,fs_search,fs_reduced
+corridor_w40,rrtstar,,0,ok,1806.9169422494786,0.5796777170383848,15.62173270000494,0.5796777170383848,

@@ -1,0 +1,11 @@
+scenario,method,angle_deg,seed,status,F_L,F_S,F_T,fs_search,fs_reduced
+corridor_w40,multirrt,45.0,0,search_failed,,,1.177168599999277,,
+corridor_w40,multirrt,45.0,1,search_failed,,,0.8004001000081189,,
+corridor_w40,multirrt,45.0,2,search_failed,,,1.2473245000001043,,
+corridor_w40,multirrt,45.0,3,search_failed,,,0.7714383999991696,,
+corridor_w40,multirrt,45.0,4,search_failed,,,0.5520406999858096,,
+corridor_w40,multirrt,45.0,5,search_failed,,,0.6744008999958169,,
+corridor_w40,multirrt,45.0,6,search_failed,,,0.7148330000054557,,
+corridor_w40,multirrt,45.0,7,search_failed,,,0.6685692000028212,,
+corridor_w40,multirrt,45.0,8,search_failed,,,0.5446825999824796,,
+corridor_w40,multirrt,45.0,9,search_failed,,,1.0207512000051793,,
