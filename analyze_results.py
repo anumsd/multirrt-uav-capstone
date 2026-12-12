@@ -100,7 +100,7 @@ def paper_style_boxes(groups):
 
 def main():
     summary, data = [], {}
-    for scen in (1, 2):
+    for scen in (1, 2, 3, 4):
         for m in METHODS:
             attempted, ok = load(scen, m)
             if attempted == 0:
@@ -126,21 +126,24 @@ def main():
             "%.3f (%.3f±%.3f)" % (r["F_S_median"], r["F_S_mean"], r["F_S_std"]),
             "%.1f (%.1f±%.1f)" % (r["F_T_median"], r["F_T_mean"], r["F_T_std"])))
 
-    print("\nRatios of my MEANS to MultiRRT 60 (the paper's plot line is the mean; paper values read by eye in brackets):")
-    for scen in (1, 2):
+    print("\nRatios of my MEANS to MultiRRT 60 (the paper's plot line is the mean; paper values read by eye in brackets, where entered):")
+    for scen in (1, 2, 3, 4):
         mine = {r["method"]: r for r in summary if r["scenario"] == scen}
         if "multirrt" not in mine:
             continue
         for base in ("rrtstar", "rrtsmart"):
-            if base not in mine or base not in PAPER[scen]:
+            if base not in mine:
                 continue
             ref = mine["multirrt"]
-            pb, pm = PAPER[scen][base], PAPER[scen]["multirrt"]
-            print("scen %d, %-10s F_S x%.1f [paper x%.1f]   F_L x%.2f [paper x%.2f]   F_T x%.1f [paper x%.1f]" % (
+            pb, pm = PAPER.get(scen, {}).get(base), PAPER.get(scen, {}).get("multirrt")
+            line = "scen %d, %-10s F_S x%.1f   F_L x%.2f   F_T x%.1f" % (
                 scen, LABELS[base],
-                mine[base]["F_S_mean"] / ref["F_S_mean"], pb[1] / pm[1],
-                mine[base]["F_L_mean"] / ref["F_L_mean"], pb[0] / pm[0],
-                mine[base]["F_T_mean"] / ref["F_T_mean"], pb[2] / pm[2]))
+                mine[base]["F_S_mean"] / ref["F_S_mean"],
+                mine[base]["F_L_mean"] / ref["F_L_mean"],
+                mine[base]["F_T_mean"] / ref["F_T_mean"])
+            if pb and pm:
+                line += "   [paper: F_S x%.1f, F_L x%.2f, F_T x%.1f]" % (pb[1] / pm[1], pb[0] / pm[0], pb[2] / pm[2])
+            print(line)
 
     os.makedirs(os.path.join(HERE, "results", "figures"), exist_ok=True)
     with open(os.path.join(HERE, "results", "summary.csv"), "w", newline="") as f:
@@ -148,7 +151,7 @@ def main():
         w.writeheader()
         w.writerows(summary)
 
-    for scen in (1, 2):
+    for scen in (1, 2, 3, 4):
         present = [m for m in METHODS if (scen, m) in data and data[(scen, m)]]
         if not present:
             continue
@@ -164,7 +167,7 @@ def main():
         fig.tight_layout()
         fig.savefig(os.path.join(HERE, "results", "figures", "scen%d_boxplots.png" % scen), dpi=150)
         plt.close(fig)
-    for scen in (1, 2):
+    for scen in (1, 2, 3, 4):
         present = [m for m in METHODS if (scen, m) in data and data[(scen, m)]]
         if not present:
             continue

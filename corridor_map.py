@@ -62,6 +62,61 @@ def reachable(cfg, cell=5):
     return s != 0 and all(lab(g) == s for g in cfg["GOALS"])
 
 
+def shortest_length(cfg):
+    """Geometric lower bound for F_L: shortest collision-free path from the start to each goal
+    (ignoring any turning limit), with obstacles grown by the robot radius, averaged over the goals.
+    Visibility graph over the grown rectangles' corners plus Dijkstra.
+    """
+    import heapq
+    r = cfg["ROBOT_RADIUS"]
+    boxes = [(ox - r, oy - r, ox + w + r, oy + h + r) for (ox, oy, w, h) in cfg["OBS_RECTANGLE"]]
+    nodes = [tuple(cfg["START"])] + [tuple(g) for g in cfg["GOALS"]]
+    for (x0, y0, x1, y1) in boxes:
+        nodes += [c for c in ((x0, y0), (x0, y1), (x1, y0), (x1, y1))
+                  if 0 <= c[0] <= cfg["XDIM"] and 0 <= c[1] <= cfg["YDIM"]]   # only corners inside the map
+    big = 1e6                                                                # the map border is a wall too
+    boxes += [(-big, -big, 0, big), (cfg["XDIM"], -big, big, big), (-big, -big, big, 0), (-big, cfg["YDIM"], big, big)]
+
+    def blocked(a, b):
+        for (x0, y0, x1, y1) in boxes:
+            t0, t1 = 0.0, 1.0
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            for p, q in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dy, a[1] - y0), (dy, y1 - a[1])):
+                if p == 0:
+                    if q <= 0:
+                        t0, t1 = 1.0, 0.0
+                        break
+                else:
+                    t = q / p
+                    if p < 0:
+                        t0 = max(t0, t)
+                    else:
+                        t1 = min(t1, t)
+            if t1 - t0 > 1e-9:
+                tm = (t0 + t1) / 2
+                mx, my = a[0] + tm * dx, a[1] + tm * dy
+                if x0 + 1e-6 < mx < x1 - 1e-6 and y0 + 1e-6 < my < y1 - 1e-6:
+                    return True
+        return False
+
+    n = len(nodes)
+    dist = [float("inf")] * n
+    dist[0] = 0.0
+    heap = [(0.0, 0)]
+    while heap:
+        d, i = heapq.heappop(heap)
+        if d > dist[i]:
+            continue
+        for j in range(n):
+            if j == i:
+                continue
+            w = float(np.hypot(nodes[i][0] - nodes[j][0], nodes[i][1] - nodes[j][1]))
+            if d + w < dist[j] and not blocked(nodes[i], nodes[j]):
+                dist[j] = d + w
+                heapq.heappush(heap, (d + w, j))
+    return float(np.mean(dist[1:1 + len(cfg["GOALS"])]))
+
+
 def preview(gap=80, path="results/figures/corridor_map_w%g.png"):
     import matplotlib
     matplotlib.use("Agg")
@@ -90,7 +145,8 @@ def preview(gap=80, path="results/figures/corridor_map_w%g.png"):
 
 
 if __name__ == "__main__":
-    print("gap width | free corridor | any path exists (turn-free)")
+    print("gap width | free corridor | any path exists (turn-free) | shortest possible F_L [m]")
     for w in DEFAULT_WIDTHS:
-        print("%9g | %13g | %s" % (w, w - 2 * ROBOT_RADIUS, reachable(corridor_config(w))))
+        c = corridor_config(w)
+        print("%9g | %13g | %-27s | %.0f" % (w, w - 2 * ROBOT_RADIUS, reachable(c), shortest_length(c)))
     print("saved", preview(80))

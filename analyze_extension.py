@@ -3,6 +3,8 @@
 Run from the repo root after run_experiments.py has produced results/raw/corridor_*.csv:
     python analyze_extension.py                # uses seeds >= 100 (the final grid)
     python analyze_extension.py --min-seed 0   # use every seed (e.g. to look at the pilot)
+    python analyze_extension.py --min-clearance 0   # stricter: a run only counts as a success if its
+                                                    # path never enters an obstacle (needs check_paths.py first)
 
 For every (angle, gap width): runs attempted, successes, success rate with a 95% Wilson
 interval, and the median F_L (path length) and F_S (mean turning angle, rad) over the
@@ -20,6 +22,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+
+import corridor_map
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.join(HERE, "results", "raw")
@@ -44,8 +48,19 @@ def read(path, min_seed):
         return [r for r in csv.DictReader(f) if int(r["seed"]) >= min_seed]
 
 
-def cell(rows):
-    ok = [r for r in rows if r["status"] == "ok"]
+CLEAR = {}      # (group, seed) -> clearance of the reported path, from results/path_clearance.csv
+MIN_CLEAR = None
+
+
+def passes(group, r):
+    if MIN_CLEAR is None:
+        return True
+    c = CLEAR.get((group, int(r["seed"])))
+    return c is not None and c >= MIN_CLEAR
+
+
+def cell(rows, group=None):
+    ok = [r for r in rows if r["status"] == "ok" and passes(group, r)]
     n, k = len(rows), len(ok)
     lo, hi = wilson(k, n)
     med = lambda col: float(np.median([num(r[col]) for r in ok])) if ok else float("nan")
@@ -56,15 +71,25 @@ def cell(rows):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--min-seed", type=int, default=100)
+    ap.add_argument("--min-clearance", type=float, default=None,
+                    help="count a run as a success only if its path stays at least this far from every obstacle")
     args = ap.parse_args()
+    global MIN_CLEAR
+    MIN_CLEAR = args.min_clearance
+    suffix = "" if MIN_CLEAR is None else "_clear%g" % MIN_CLEAR
+    if MIN_CLEAR is not None:
+        with open(os.path.join(HERE, "results", "path_clearance.csv"), newline="") as f:
+            for r in csv.DictReader(f):
+                CLEAR[(r["group"], int(r["seed"]))] = float(r["min_clearance"])
+        print("Success here also requires path clearance >= %g (obstacle edge distance, from check_paths.py)." % MIN_CLEAR)
 
     multi, ref = {}, {}
     for p in glob.glob(os.path.join(RAW, "corridor_w*_multirrt_a*.csv")):
         m = re.search(r"corridor_w([0-9.]+)_multirrt_a([0-9.]+)\.csv$", p)
-        multi[(float(m.group(2)), float(m.group(1)))] = cell(read(p, args.min_seed))
+        multi[(float(m.group(2)), float(m.group(1)))] = cell(read(p, args.min_seed), os.path.basename(p)[:-4])
     for p in glob.glob(os.path.join(RAW, "corridor_w*_rrtstar.csv")):
         m = re.search(r"corridor_w([0-9.]+)_rrtstar\.csv$", p)
-        ref[float(m.group(1))] = cell(read(p, args.min_seed))
+        ref[float(m.group(1))] = cell(read(p, args.min_seed), os.path.basename(p)[:-4])
     multi = {k: v for k, v in multi.items() if v["n"]}
     ref = {k: v for k, v in ref.items() if v["n"]}
     if not multi:
@@ -94,8 +119,12 @@ def main():
             print("width %-6g %d/%d   F_L=%s   F_S=%s" % (
                 w, c["k"], c["n"], "%.0f" % c["F_L"] if c["k"] else "-", "%.3f" % c["F_S"] if c["k"] else "-"))
 
+    bound = {w: corridor_map.shortest_length(corridor_map.corridor_config(w)) for w in widths}
+    print("\nShortest possible F_L [m] (collision-free, no turning limit): " +
+          "   ".join("width %g: %.0f" % (w, bound[w]) for w in widths))
+
     os.makedirs(os.path.join(HERE, "results", "figures"), exist_ok=True)
-    with open(os.path.join(HERE, "results", "extension_summary.csv"), "w", newline="") as f:
+    with open(os.path.join(HERE, "results", "extension_summary%s.csv" % suffix), "w", newline="") as f:
         w_ = csv.writer(f)
         w_.writerow(["method", "angle_deg", "gap_width", "attempts", "successes", "success_rate",
                      "ci_low", "ci_high", "median_F_L", "median_F_S"])
@@ -114,25 +143,38 @@ def main():
         ax.errorbar(ws, r, yerr=[r - lo, hi - r], marker="o", capsize=3, label="%g deg" % a)
     ax.set_xlabel("gap width"); ax.set_ylabel("success rate"); ax.set_ylim(-0.03, 1.03)
     ax.set_title("MultiRRT success rate (95% Wilson intervals)", fontsize=10)
-    ax.legend(title="max turning angle"); ax.grid(alpha=0.3)
-    fig.tight_layout(); fig.savefig(os.path.join(HERE, "results", "figures", "extension_success.png"), dpi=150)
+    ax.legend(title="max turning angle", loc="center left", bbox_to_anchor=(1.02, 0.5)); ax.grid(alpha=0.3)
+    fig.tight_layout(); fig.savefig(os.path.join(HERE, "results", "figures", "extension_success%s.png" % suffix), dpi=150, bbox_inches="tight")
     plt.close(fig)
 
     # figure 2: median F_L and F_S for the successful runs, with RRT* as reference
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4))
+    empty = [a for a in angles if not any(multi[(a, w)]["k"] for w in widths if (a, w) in multi)]
     for ax, col, label in zip(axes, ["F_L", "F_S"], ["median path length F_L [m]", "median smooth score F_S [rad]"]):
         for a in angles:
             ws = [w for w in widths if (a, w) in multi and multi[(a, w)]["k"]]
-            ax.plot(ws, [multi[(a, w)][col] for w in ws], marker="o", label="MultiRRT %g deg" % a)
+            if not ws:
+                continue
+            line, = ax.plot(ws, [multi[(a, w)][col] for w in ws], marker="o", label="MultiRRT %g deg" % a)
+            few = [w for w in ws if multi[(a, w)]["k"] < 10]
+            if few:
+                ax.plot(few, [multi[(a, w)][col] for w in few], "o", markerfacecolor="white",
+                        markeredgecolor=line.get_color(), markersize=8, linestyle="none", zorder=3)
         wr = [w for w in widths if w in ref and ref[w]["k"]]
         if wr:
             ax.plot(wr, [ref[w][col] for w in wr], "k--", marker="s", label="RRT* (reference)")
+        if col == "F_L":
+            ax.plot(widths, [bound[w] for w in widths], ":", color="gray", marker="^", label="shortest possible (no turning limit)")
+        ax.plot([], [], "o", markerfacecolor="white", markeredgecolor="gray", linestyle="none", label="hollow: fewer than 10 successes")
         ax.set_xlabel("gap width"); ax.set_ylabel(label); ax.grid(alpha=0.3)
     axes[0].legend(fontsize=8)
-    fig.suptitle("Successful runs only; cells with no success are left out", fontsize=10)
-    fig.tight_layout(); fig.savefig(os.path.join(HERE, "results", "figures", "extension_metrics.png"), dpi=150)
+    note = "Successful runs only; cells with no success are left out"
+    if empty:
+        note += " (no successes at %s deg)" % ", ".join("%g" % a for a in empty)
+    fig.suptitle(note, fontsize=10)
+    fig.tight_layout(); fig.savefig(os.path.join(HERE, "results", "figures", "extension_metrics%s.png" % suffix), dpi=150)
     plt.close(fig)
-    print("\nSaved results/extension_summary.csv and results/figures/extension_success.png, extension_metrics.png")
+    print("\nSaved results/extension_summary%s.csv and results/figures/extension_success%s.png, extension_metrics%s.png" % (suffix, suffix, suffix))
 
 
 if __name__ == "__main__":
