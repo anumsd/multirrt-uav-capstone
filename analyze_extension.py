@@ -3,6 +3,7 @@
 Run from the repo root after run_experiments.py has produced results/raw/corridor_*.csv:
     python analyze_extension.py                # uses seeds >= 100 (the final grid)
     python analyze_extension.py --min-seed 0   # use every seed (e.g. to look at the pilot)
+    python analyze_extension.py --iters 20000       # the runs made with --max-iter 20000 (search-budget test)
     python analyze_extension.py --min-clearance 0   # stricter: a run only counts as a success if its
                                                     # path never enters an obstacle (needs check_paths.py first)
 
@@ -71,12 +72,15 @@ def cell(rows, group=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--min-seed", type=int, default=100)
+    ap.add_argument("--iters", type=int, default=None,
+                    help="read the runs made with --max-iter N instead of the default 5000-iteration runs")
     ap.add_argument("--min-clearance", type=float, default=None,
                     help="count a run as a success only if its path stays at least this far from every obstacle")
     args = ap.parse_args()
     global MIN_CLEAR
     MIN_CLEAR = args.min_clearance
-    suffix = "" if MIN_CLEAR is None else "_clear%g" % MIN_CLEAR
+    isuf = "" if args.iters is None else "_i%d" % args.iters
+    suffix = ("" if MIN_CLEAR is None else "_clear%g" % MIN_CLEAR) + isuf
     if MIN_CLEAR is not None:
         with open(os.path.join(HERE, "results", "path_clearance.csv"), newline="") as f:
             for r in csv.DictReader(f):
@@ -85,7 +89,9 @@ def main():
 
     multi, ref = {}, {}
     for p in glob.glob(os.path.join(RAW, "corridor_w*_multirrt_a*.csv")):
-        m = re.search(r"corridor_w([0-9.]+)_multirrt_a([0-9.]+)\.csv$", p)
+        m = re.search(r"corridor_w([0-9.]+)_multirrt_a([0-9.]+)%s\.csv$" % isuf, p)
+        if not m:
+            continue
         multi[(float(m.group(2)), float(m.group(1)))] = cell(read(p, args.min_seed), os.path.basename(p)[:-4])
     for p in glob.glob(os.path.join(RAW, "corridor_w*_rrtstar.csv")):
         m = re.search(r"corridor_w([0-9.]+)_rrtstar\.csv$", p)

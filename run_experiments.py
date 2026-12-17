@@ -13,6 +13,7 @@ Usage (from the repo root):
     python run_experiments.py --scenario 2 --method rrtsmart --seeds 0-9
     python run_experiments.py --scenario 1 --method multirrt --seeds 0-9 --angle 75
     python run_experiments.py --scenario corridor --gap 80 --method multirrt --angle 45 --seeds 0-29
+    python run_experiments.py --scenario corridor --gap 80 --method multirrt --angle 45 --seeds 0-29 --max-iter 20000
 
 Each (scenario, method[, angle]) writes its own CSV in results/raw/, so several
 terminals can run different methods at the same time. Seeds already in the CSV are
@@ -51,7 +52,7 @@ NAN = float("nan")
 
 
 # ---------------------------------------------------------------- configuration
-def configure(mod, scenario, angle_deg=None, gap=None):
+def configure(mod, scenario, angle_deg=None, gap=None, max_iter=None):
     """Load CreateModel<scenario> and push its settings into the planner module.
 
     The released scripts pick the scenario with a hard-coded `scenario = 1` and
@@ -65,6 +66,8 @@ def configure(mod, scenario, angle_deg=None, gap=None):
         cfg = {k: v for k, v in vars(cm).items() if k.isupper()}
     if angle_deg is not None:
         cfg["MAX_ANGLE"] = math.radians(angle_deg)
+    if max_iter is not None:
+        cfg["MAX_ITER"] = int(max_iter)
     # Some maps (e.g. scenario 4) have no rectangles. The released utils.py accepts
     # OBS_CIRCLE = None but loops over OBS_RECTANGLE, so an empty list is used instead.
     # It means "no rectangles", exactly as None does, and changes nothing for scenarios 1 and 2.
@@ -137,10 +140,10 @@ def f_smooth(paths):
 
 
 # ---------------------------------------------------------------------- one run
-def run_one(method, scenario, seed, angle_deg, gap=None):
+def run_one(method, scenario, seed, angle_deg, gap=None, max_iter=None):
     modname, clsname = PLANNERS[method]
     mod = importlib.import_module(modname)
-    cfg = configure(mod, scenario, angle_deg if method == "multirrt" else None, gap)
+    cfg = configure(mod, scenario, angle_deg if method == "multirrt" else None, gap, max_iter)
     used_angle = round(math.degrees(cfg["MAX_ANGLE"]), 3) if method == "multirrt" else ""
 
     label = "corridor_w%g" % gap if scenario == "corridor" else scenario
@@ -209,6 +212,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--scenario", required=True, choices=["1", "2", "3", "4", "corridor"])
     ap.add_argument("--gap", type=float, default=None, help="gap width, only for --scenario corridor")
+    ap.add_argument("--max-iter", type=int, default=None,
+                    help="iteration budget (default: the value in the map file, 5000). Results get an _i<N> suffix.")
     ap.add_argument("--method", required=True, choices=list(PLANNERS))
     ap.add_argument("--seeds", default="0-9", help='e.g. "0-9" or "0,1,2"')
     ap.add_argument("--angle", type=float, default=None,
@@ -219,6 +224,8 @@ def main():
     scen = "corridor" if args.scenario == "corridor" else int(args.scenario)
 
     tag = "" if args.angle is None else "_a%g" % args.angle
+    if args.max_iter is not None:
+        tag += "_i%d" % args.max_iter
     if scen == "corridor":
         name = "corridor_w%g_%s%s" % (args.gap, args.method, tag)
     else:
@@ -236,7 +243,7 @@ def main():
         if seed in done:
             print("seed %d already in %s, skipping" % (seed, name))
             continue
-        row, paths = run_one(args.method, scen, seed, args.angle, args.gap)
+        row, paths = run_one(args.method, scen, seed, args.angle, args.gap, args.max_iter)
         new_file = not os.path.exists(csv_path)
         with open(csv_path, "a", newline="") as f:
             w = csv.DictWriter(f, fieldnames=COLUMNS)
