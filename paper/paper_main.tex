@@ -1,0 +1,262 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{placeins}
+\newcommand{\rrts}{RRT$^{*}$}
+\newcommand{\smart}{RRT$^{*}$-Smart}
+\newcommand{\degr}{$^{\circ}$}
+\DeclareUnicodeCharacter{2217}{\ensuremath{{}^{*}}}
+\raggedbottom
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\floatpagefraction}{0.8}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\begin{document}
+
+\title{Effect of the Maximum Turning Angle and Passage Width on Multi-Goal RRT Path Planning for UAVs: A Reproduction and Extension}
+
+\author{\IEEEauthorblockN{Anum Shahzad}
+\IEEEauthorblockA{National University of Sciences and Technology, Islamabad\\
+ashahzad.rai26smme@student.nust.edu.pk}}
+
+\maketitle
+
+\begin{abstract}
+Khuat et al. present MultiRRT – a multi-goal RRT path-planner with turn-angle restriction, node-pruning and Bezier curve path-smoothing – for co-operatively planning paths for UAVs. We re-produce their comparison with \rrts{} and \smart{} using their code in four scenarios and further investigate the effect of maximum turn angle in a passage-map. As reproduced, MultiRRT produces paths 4.7–7.0 times smoother than the other methods – close to the 5–8 times shown in their figures. MultiRRT also provides the shortest paths and is the fastest of the three planners we ran. However, unlike the paper, we found that MultiRRT does not successfully complete many runs. Only 17 of 40 runs were successful in scenario 1 using the 60\degr{} turn-angle restriction in their code, compared to 36 of 40 with the 75\degr{} turn-angle given in the paper. Further, with a four-fold increase in the number of iterations allowed, we show that 30\degr{} paths exist for wide passages – demonstrating that success rate reflects path-planning difficulty. Using mid-points to construct the smoothed paths caused 27\% of paths in the passage-map to intrude on walls. However, constructing paths following the ‘safe zones’ identified in the paper ensured that all 468 successful paths avoided walls.
+\end{abstract}
+
+\begin{IEEEkeywords}
+path planning, rapidly exploring random tree, UAV, reproducibility, narrow passage
+\end{IEEEkeywords}
+
+\section{Introduction}
+Co-operative multi-UAV path-planners aim to guide multiple UAVs to distinct target locations simultaneously, avoiding obstacles and adhering to the vehicles’ dynamic constraints. While sampling-based approaches such as RRT [2], \rrts{} [3] and \smart{} [4] are efficient and easy to use, the key paper discussed here points out that neither \rrts{} nor \smart{} take account of safety or dynamic restrictions [1]. To address this, Khuat et al. [1] introduce MultiRRT – a method which builds a single tree towards multiple targets, prunes nodes where the turn exceeds a pre-defined maximum turn-angle and then prunes and smoothes tree paths using Bezier curves. They show that MultiRRT produces both shorter and significantly smoother paths than \rrts{} and \smart{} in reduced time. Here we re-produce and extend this work. 
+Our main contributions are:
+\begin{enumerate}
+\item \textbf{Reproduction:} Seeded re-production of the paper’s comparison, showing that MultiRRT does not successfully complete many runs – not reported in the paper;
+\item \textbf{Extension:} Investigation of how varying both the maximum turn-angle and passage width affects path-planning success rate, path-length and smoothness. A second set of iterations is used to distinguish between difficult and impossible path-planning problems;
+\item \textbf{Extension:} Assessment of how close smoothed paths come to obstacles and an offline analysis of four different path-smoothing approaches. Code, data and figures can be found in a project repository (Section VI).
+\end{enumerate}
+
+\section{Related Work}
+\textit{Benchmark paper.} Khuat et al.\ \cite{khuat} represent each UAV as a Dubins-style vehicle flying at a fixed height and constant speed, a popular approach \cite{ding,manyam}. They determine a maximum turn angle from a quadrotor model (75\degr{} for their 3DR Solo UAV), and compare MultiRRT with other planners (Theta-RRT \cite{palmieri}, FN-RRT \cite{qi}, and both \rrts{} and \smart{}) in four simulation experiments. Three UAVs were flown in a park. Code is also made available \cite{code}.
+
+\textit{Sampling-based planning.} RRT \cite{lavalle} builds a tree in free space. Both \rrts{} \cite{karaman} and \smart{} \cite{nasir} improve paths. Theta-RRT \cite{palmieri} applies any-angle biasing to perform non-holonomic path planning, and RRT$^{*}$FN \cite{qi} is a planner for robots with manipulators. Both are used by \cite{khuat} as comparisons for node reduction. For UAVs, a probabilistically robust RRT planner was presented in \cite{kothari}, and \cite{phung} proposed safety-enhanced UAV path planning using particle swarm optimisation. Khuat et al.\ \cite{khuat} reference \cite{phung} for some of their metrics.
+
+We do not present a novel path-planner. Instead, we evaluate MultiRRT using different initialisations, a modified max turn angle and a new map, and assess the safety of smoothed paths produced by this planner.
+
+\section{Method}
+\subsection{Reproduction: MultiRRT as implemented in the released code}
+As described in \cite{khuat} and in the released code, MultiRRT maintains a single tree rooted at a common initial position. At each iteration a random point is selected and the closest tree node is identified. A step of at most 50 (in all our maps) is then taken from that node towards the random point. The new node is added to the tree if (i) the line segment between the two nodes avoids the obstacles, which are expanded by the robot radius, and (ii) the angle between the previous tree edge and the new edge (0\degr{} is straight) is less than or equal to the maximum allowed turning angle $\gamma_{\max}$. The algorithm terminates when all goal positions are connected to the tree or after 5000 iterations.
+
+\textit{Node reduction and smoothing.} Each path in the tree is simplified by adding shortcuts between non-adjacent nodes. In \cite{khuat} these shortcuts must also avoid obstacles and satisfy the maximum turning angle $\gamma_{\max}$, but the released code verifies only the obstacle condition. Each remaining node is then rounded using a quadratic B\'ezier curve. In \cite{khuat}, the control points are defined as the intersections of a ``safe zone'' (a circle with radius equal to the distance to the closest obstacle) with the two neighbouring line segments, and it is proved that the rounded curve remains within this safe zone. However, the released code uses the midpoints of the two line segments (with the safe-zone alternative commented out) and does not re-verify the smoothed path.
+
+\subsection{Reproduction: Metrics and success}
+\textit{Metrics.} Three metrics are used: $F_L$, the path length averaged over the UAVs; $F_S$, the turning angle (radians) averaged over the vertices of a path and then over the UAVs, where smaller values indicate smoother paths; and $F_T$, the computation time, which for MultiRRT includes the tree search, node reduction and path smoothing. In the code released with \cite{khuat}, each box plot has the mean as its centre line, so we compare means. A run is successful if all three goals are reached within the allowed number of iterations and node reduction also succeeds. Only successful runs contribute to the statistics; failed runs are recorded but not repeated.
+
+\subsection{Extension: Corridor map and safety measure}
+The corridor map is $1000\times 800$ with two horizontal walls of thickness 40, at $y=250$ and $y=530$. There is a gap in the lower wall centred at $x=700$ and a gap in the upper wall centred at $x=300$. A path must therefore pass up through the right-hand gap, across, and then up through the left-hand gap (see Fig.~\ref{fig:map}). The start is $(80,80)$ and the three goals are $(120,700)$, $(500,720)$ and $(880,700)$. The robot has radius 10, so a gap of width $W$ leaves a free corridor of width $W-20$. We vary the maximum turning angle $\gamma_{\max}\in\{30,45,60,75\}$\degr{} and the gap width $W\in\{40,60,100,150,200\}$. For each $W$ we also compute, as a reference, the shortest obstacle-avoiding path to each goal (visibility graph on the obstacles grown by the robot radius, with no turning limit) and average it over the three goals.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.9\columnwidth]{demo_corridor_w100_multirrt_a60_seed100.png}% upload this file
+\caption{Corridor map (gap width 100) with one MultiRRT run at 60\degr{}. Black: walls; grey: raw tree paths; colours: final smoothed paths to the three goals.}
+\label{fig:map}
+\end{figure}
+
+The clearance of a path is the smallest distance from any point on the path, sampled at intervals of 1 unit, to the nearest obstacle edge; it is negative inside an obstacle. We record the number of runs whose path enters an obstacle (clearance $<0$) and the number whose path comes closer to an obstacle than the robot radius.
+
+\subsection{Extension: Smoothing variants}
+Starting from the saved node-reduced paths of every successful MultiRRT run, we compare four smoothing variants offline: \emph{none} (no smoothing), \emph{released} (midpoint curves, as in the released code), \emph{safezone} (our reading of \cite{khuat}: the curve at each vertex uses control points at a distance from the vertex equal to the distance to the nearest grown obstacle, limited by us to half the length of an adjacent segment) and \emph{checked} (midpoint curves shrunk until the robot-radius clearance holds).
+
+\section{Experiments}
+Planners are used as given \cite{code}. For each execution, we initialise both Python and NumPy random number generators and store outputs. Experiments were conducted using Python 3.14, NumPy 2.4.4 and SciPy 1.17.1 on a Windows machine. Two processes were executed concurrently and runs for scenarios 3 and 4 were also executed whilst another process \smart{} was executing.
+
+\emph{Reproduction.} As shown in \cite{khuat}, we use the four published scenarios and perform 10 seeded experiments for each. Additionally, we perform 40 seeded experiments with MultiRRT at both the code’s 60\degr{} (for all scenarios) and at the paper’s 75\degr{} (scenarios 1 and 2). Values in the paper were visually extracted from Figs.~13–15.
+
+\emph{Extension.} For each of 20 (angle, width) pairs there are 30 seeded experiments (seeds 100-129) using 5000 iterations. Additional sets of 20000 iterations were also performed. For \rrts{} there are 30 experiments per width. Widths were selected following an initial experiment with alternative seeds.
+
+\section{Results}
+\subsection{Reproduction}
+\begin{table*}[!t]
+\caption{Reproduction: mean (standard deviation) over successful runs. ``Paper'': approximate values read by eye from Figs.~13--15 of \cite{khuat}; ``--'': not read or not run. Scenario 3's \smart{} time includes one 2695\,s run.}
+\label{tab:repro}
+\centering
+\footnotesize
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+Scen. & Method & ok/runs & $F_L$ (m) & paper & $F_S$ (rad) & paper & $F_T$ (s) & paper \\
+\midrule
+1 & \rrts{}               & 10/10 & 1369 (87)  & 1330 & 0.678 (0.061) & 0.67 & 23.0 (4.3)  & 3 \\
+1 & \smart{}              & 10/10 & 1183 (47)  & 1160 & 0.862 (0.065) & 0.85 & 533.6 (134.6) & 38 \\
+1 & MultiRRT 60\degr{}    & 17/40 & 1135 (99)  & 1150 & 0.142 (0.017) & 0.13 & 3.5 (0.8)   & $<1$ \\
+1 & MultiRRT 75\degr{}    & 36/40 & 1150 (114) & --   & 0.137 (0.015) & --   & 4.4 (2.2)   & -- \\
+2 & \rrts{}               & 10/10 & 1247 (96)  & 1290 & 0.648 (0.053) & 0.67 & 22.0 (1.8)  & 3.5 \\
+2 & \smart{}              & 10/10 & 1132 (106) & 1110 & 0.722 (0.103) & 0.76 & 507.2 (123.8) & 39 \\
+2 & MultiRRT 60\degr{}    & 30/40 & 1064 (74)  & 1050 & 0.103 (0.011) & 0.10 & 3.8 (1.4)   & 0.5 \\
+2 & MultiRRT 75\degr{}    & 33/40 & 1067 (85)  & --   & 0.109 (0.015) & --   & 4.8 (2.0)   & -- \\
+3 & \rrts{}               & 10/10 & 1308 (63)  & 1280 & 0.658 (0.056) & 0.65 & 35.2 (10.9) & 3 \\
+3 & \smart{}              & 10/10 & 1094 (34)  & 1110 & 0.930 (0.177) & 0.87 & 485.1 (737.4) & 35 \\
+3 & MultiRRT 60\degr{}    & 38/40 & 1070 (106) & 1020 & 0.141 (0.022) & 0.14 & 3.3 (1.6)   & $<1$ \\
+4 & \rrts{}               & 10/10 & 1299 (93)  & 1250 & 0.675 (0.042) & 0.67 & 12.0 (2.9)  & 1.2 \\
+4 & \smart{}              & 10/10 & 1336 (193) & 1330 & 0.825 (0.137) & 0.85 & 129.1 (13.4) & 15.5 \\
+4 & MultiRRT 60\degr{}    & 40/40 & 1107 (59)  & 1090 & 0.120 (0.019) & 0.13 & 0.3 (0.2)   & $<1$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:repro} provides the mean results and Fig.~\ref{fig:paperstyle} illustrates the variation between runs. MultiRRT is 4.8 and 6.1 times smoother than \rrts{} and \smart{} respectively in scenario 1, and 6.3 and 7.0 times smoother in scenario 2 (by eye from the paper: 5.2, 6.5, 6.7 and 7.6). Across all four scenarios MultiRRT is between 4.7 and 7.0 times smoother. MultiRRT is also the fastest of the three planners in every scenario and has the shortest paths; its length advantage over \smart{} is small (4\% in scenario 1 and 6\% in scenario 2), similar to the variation between runs. Differences in absolute times arise because, in scenarios 1 and 2, our computer is about 6 to 8 times slower than the authors' for \rrts{} and about 13 to 14 times slower for \smart{}. Only relative differences and orderings are therefore compared.
+
+MultiRRT gives paths that are 4.7 and 6.6 times smoother than \rrts{} and \smart{} respectively in scenario 3, and 5.6 and 6.9 times smoother in scenario 4. Table~\ref{tab:ratio} compares the ratios of the baseline and MultiRRT mean values with those reported in the paper. The smoothness ratios match those in the paper to within 0.6 and the length ratios to within 0.07. However, the time ratios differ more. For both baseline methods in scenario 1 and for \smart{} in scenario 2 they are greater than those reported in the paper (for example 152 compared to 38 for \smart{} in scenario 1), while for \rrts{} in scenario 2 they are less (5.8 compared to 7.0). In scenarios 1 and 2 our computer was about 13 to 14 times slower than the authors' for \smart{} but only 6 to 8 times slower for \rrts{}, which would make our \smart{} ratios higher. We did not investigate this.
+
+\begin{table}[!tb]
+\caption{Ratio of the baseline mean to the MultiRRT (60\degr{}) mean: ours / paper (paper values read by eye; ``--'': the paper's MultiRRT time is too small to read).}
+\label{tab:ratio}
+\centering
+\footnotesize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Scen. & Baseline & $F_S$ & $F_L$ & $F_T$ \\
+\midrule
+1 & \rrts{}  & 4.8 / 5.2 & 1.21 / 1.16 & 6.6 / 3.0 \\
+1 & \smart{} & 6.1 / 6.5 & 1.04 / 1.01 & 152 / 38 \\
+2 & \rrts{}  & 6.3 / 6.7 & 1.17 / 1.23 & 5.8 / 7.0 \\
+2 & \smart{} & 7.0 / 7.6 & 1.06 / 1.06 & 134 / 78 \\
+3 & \rrts{}  & 4.7 / 4.6 & 1.22 / 1.25 & -- \\
+3 & \smart{} & 6.6 / 6.2 & 1.02 / 1.09 & -- \\
+4 & \rrts{}  & 5.6 / 5.2 & 1.17 / 1.15 & -- \\
+4 & \smart{} & 6.9 / 6.5 & 1.21 / 1.22 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.42\textwidth]{scen1_paperstyle.png}\hfill
+\includegraphics[width=0.42\textwidth]{scen2_paperstyle.png}
+\caption{Scenarios 1 (left) and 2 (right), drawn like Figs.~13--15 of \cite{khuat}: central line = mean, box = mean $\pm0.52$ standard deviations, whiskers = minimum and maximum. Same planners as Table~\ref{tab:repro}.}
+\label{fig:paperstyle}
+\end{figure*}
+
+Using the code's 60\degr{} setting, MultiRRT reached all goals in 17/40, 30/40, 38/40 and 40/40 runs in scenarios 1 to 4 respectively, while both \rrts{} and \smart{} succeeded in all 10 runs. The paper does not mention failed runs. Using the paper's 75\degr{} setting, MultiRRT reached all goals in 36/40 runs in scenario 1 (Fisher's exact test against 60\degr{} gives $p\approx10^{-5}$) and in 33/40 runs in scenario 2 ($p\approx0.59$).
+
+\subsection{Extension: Turning angle and passage width}
+
+Table~\ref{tab:grid} and Fig.~\ref{fig:success} give the success counts. With 5000 iterations no 30\degr{} run succeeds. At 45\degr{}, success rises from 0 of 30 at width 40 to 22 of 30 at width 200. At 60\degr{}, it rises from 3 of 30 at width 40 to 29 of 30 at width 100 and 30 of 30 from width 150. At 75\degr{}, it reaches 30 of 30 from width 100. \rrts{}, which has no turning-angle constraint, succeeds in all 150 runs, so the map is never blocked. With 20000 iterations, success increases in almost every case: 30\degr{} now finds paths at widths 100, 150 and 200 (2, 4 and 8 of 30 respectively), 45\degr{} reaches 29 of 30 at width 100, and 75\degr{} reaches 23 of 30 at width 40. At widths 40 and 60, however, 30\degr{} still succeeds in 0 of 30 runs. The ordering of the cells is the same at both budgets, so success within a fixed budget reflects the difficulty of the search, rather than whether a solution path exists.
+
+With 20000 iterations the medians of the successful runs also depend little on the angle. At width 200, for example, the median path length is 1445, 1412, 1381 and 1405 m for 30, 45, 60 and 75\degr{} respectively, and the median $F_S$ is 0.210, 0.201, 0.185 and 0.184 rad. At widths 100, 150 and 200 the 30\degr{} median path length is 1\% to 5\% above the shortest of the other three medians at the same width. These 30\degr{} medians rest on only 2, 4 and 8 successful runs, so they are unreliable.
+
+\begin{table}[!tb]
+\caption{Successes out of 30 with 5000 iterations (20000 iterations in brackets).}
+\label{tab:grid}
+\centering
+\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Angle & $W{=}40$ & 60 & 100 & 150 & 200 \\
+\midrule
+30\degr{} & 0 (0)  & 0 (0)   & 0 (2)   & 0 (4)   & 0 (8) \\
+45\degr{} & 0 (3)  & 3 (13)  & 9 (29)  & 19 (30) & 22 (30) \\
+60\degr{} & 3 (13) & 10 (26) & 29 (30) & 30 (30) & 30 (30) \\
+75\degr{} & 9 (23) & 20 (30) & 30 (30) & 30 (30) & 30 (30) \\
+\rrts{}   & 30     & 30      & 30      & 30      & 30 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=0.8\columnwidth]{extension_success.png}% upload this file
+\caption{MultiRRT success rate against gap width (30 runs per point, 5000 iterations, 95\% Wilson intervals).}
+\label{fig:success}
+\end{figure}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.6\textwidth]{extension_metrics.png}% upload this file
+\caption{Median path length and smooth score of the successful runs (5000 iterations). Hollow markers: fewer than 10 successes. Dotted: shortest possible path. Dashed: \rrts{}.}
+\label{fig:metrics}
+\end{figure*}
+
+For successful runs (Fig.~\ref{fig:metrics}), the median path length decreases with increasing gap width and is largely independent of the angle. At 60\degr{}, for example, it decreases from 1645 m (width 40) to 1381 m (width 200). At every width this is 6\% to 8\% above the shortest possible path (1533 m at width 40 and 1299 m at width 200), whereas \rrts{} (2000 to 1801 m) is 30\% to 40\% above it. The median $F_S$ increases slightly with width (0.135 to 0.185 at 60\degr{}) but remains well below that of \rrts{} (0.57 to 0.66). Cells with few successful runs (for example 60\degr{} at width 40, with 3 runs) give less reliable medians.
+
+\subsection{Extension: Safety of the smoothed paths}
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=0.8\columnwidth]{corridor_gallery.png}
+\caption{Example MultiRRT runs in the corridor (5000 iterations), using the first successful seed in each cell. Rows: maximum turning angle 45\degr{}, 60\degr{} and 75\degr{}. Columns: gap width 60, 100 and 200. Seeds, row by row: 106, 100, 101; 106, 100, 100; 101, 100, 100. Black: walls; grey: raw tree paths; colours: final smoothed paths to the three goals.}
+\label{fig:gallery}
+\end{figure}
+
+Fig.~\ref{fig:gallery} shows example runs. The raw tree paths and the node-reduced paths never come closer to an obstacle than the robot radius, but the final paths do (Table~\ref{tab:safety}). With the released smoothing, 75 of the 274 successful corridor paths (27\%) enter a wall, by up to about 10 units, and 179 (65\%) come within the robot radius of a wall. In scenarios 1 to 4, 3 of 194 paths enter an obstacle and 79 of 194 come within the robot radius. Counting a run as successful only if its path never enters an obstacle lowers the 5000-iteration success rates, for example from 29 to 18 of 30 at 60\degr{} and width 100. The \smart{} paths never came closer to an obstacle than the robot radius, whereas the paths of the released \rrts{} went through a wall in 9 runs (6 of 30 at width 40, 2 of 30 at width 60 and 1 of 10 in scenario 1). We did not investigate why this occurred.
+
+\begin{table}[!tb]
+\caption{Smoothing variants on the saved node-reduced paths. Corridor: 274 runs (inside / within robot radius); scenarios 1--4: 194 runs; last columns: corridor at 60\degr{} (102 runs), median values and runs whose largest turn exceeds 60\degr{}.}
+\label{tab:safety}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Corridor} & \multicolumn{2}{c}{Scen.\ 1--4} & \multicolumn{2}{c}{Corridor 60\degr{}} \\
+Variant & inside & radius & inside & radius & $F_L$, $F_S$ & $>$limit \\
+\midrule
+none     & 0  & 0   & 0 & 0  & 1596, 1.157 & 102 \\
+released & 75 & 179 & 3 & 79 & 1510, 0.175 & 5 \\
+safezone & 0  & 0   & 0 & 0  & 1570, 0.145 & 2 \\
+checked  & 0  & 0   & 0 & 0  & 1527, 0.164 & 7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:strict} gives the success counts when a run counts only if its final path never enters an obstacle (the strict definition, using the released smoothing), with the plain counts of Table~\ref{tab:grid} in brackets. The largest falls are at 60\degr{} and widths 100 and 200 (29 to 18 and 30 to 18 of 30) and at 75\degr{} and widths 100 and 200 (30 to 21 and 30 to 23). The strict counts at 60\degr{} are not monotonic in width (26 of 30 at width 150, 18 at width 200), which we did not investigate. Under the strict definition \rrts{} succeeds in 24 of 30 runs at width 40 and 28 of 30 at width 60. The plain counts still apply to MultiRRT with the safe-zone smoothing, because none of its paths enters an obstacle.
+
+\begin{table}[!tb]
+\caption{Strict successes out of 30 with 5000 iterations (plain counts in brackets).}
+\label{tab:strict}
+\centering
+\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Angle & $W{=}40$ & 60 & 100 & 150 & 200 \\
+\midrule
+30\degr{} & 0 (0) & 0 (0)   & 0 (0)   & 0 (0)   & 0 (0) \\
+45\degr{} & 0 (0) & 3 (3)   & 6 (9)   & 11 (19) & 15 (22) \\
+60\degr{} & 2 (3) & 8 (10)  & 18 (29) & 26 (30) & 18 (30) \\
+75\degr{} & 6 (9) & 15 (20) & 21 (30) & 27 (30) & 23 (30) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The safe-zone and checked variants kept all 468 successful paths at least the robot radius away from every obstacle. At 60\degr{} in the corridor, safe-zone paths are about 4\% longer than the released ones (1570 against 1510 m) and have a smaller smooth score (0.145 against 0.175), so the safe construction costs little. The node-reduced paths exceed the planning angle in all 274 corridor runs (median largest turn 106\degr{} to 110\degr{}), because the released node reduction does not check the angle. Smoothing reduces the median largest turn to between 36\degr{} and 43\degr{} in the corridor, but some paths still exceed the planning angle, most often at 45\degr{} (24 of 53 with the released smoothing).
+
+\FloatBarrier
+\section{Discussion and Conclusion}
+\textit{Why the numbers differ.} The ordering of the methods and the smoothness ratios of \cite{khuat} are reproduced. The differences are the failed runs and the times. The code uses a maximum turning angle of 60\degr{}, whereas the paper specifies 75\degr{}. At 75\degr{}, the number of failed runs in scenario 1 falls from 23 of 40 to 4 of 40, but not to zero, while in scenario 2 the change is not significant ($p\approx0.59$). The differences in time result from our slower computer. The values from the paper were read by eye from small figures, so the comparisons are approximate. There are two further differences between the code and the paper. First, node reduction does not verify the turning angle, and second, the B\'ezier curves use midpoints rather than safe zones. We found that the first leaves every node-reduced corridor path above the planning limit, and that the second allows 27\% of the corridor paths to enter a wall. The paper's construction, as we read it, avoids this at the cost of a small increase in path length.
+
+\textit{Limitations.} Only one map layout was tested, so the width thresholds may not carry over to other layouts. As in the paper, there are 10 runs for each baseline. The MultiRRT statistics are conditional on success. All corridor cells share the same 30 seeds and are therefore not independent. The safe-zone variant is our reading of the paper. Path clearances were checked on sampled polylines, and we did not investigate why \rrts{} paths sometimes enter walls.
+
+\textit{Next steps.} Other layouts, a node reduction that does verify the turning angle, the 30\degr{} cells at narrow widths with larger budgets, and an investigation of the \rrts{} wall crossings.
+
+\textit{Conclusion.} MultiRRT's smoothness and speed advantages are reproduced. However, with the 60\degr{} limit given in the code, MultiRRT fails in many runs. In a two-wall corridor, both the turning angle and the gap width affect how hard the search is, and a path exists even at 30\degr{} when the gaps are wide. The released smoothing does not produce safe paths, but a smoothing built from safe zones does, at a cost of about 4\% in path length. Code, data and figures: \url{https://github.com/anumsd/multirrt-uav-capstone}.
+
+\textit{Use of an LLM.} Claude (Anthropic) helped with writing the scripts and with drafting and editing this paper. All numbers come from my own runs of the code in the repository.
+
+\begin{thebibliography}{99}
+\bibitem{khuat} T. H. Khuat, D.-N. Bui, H. T. T. Nguyen, M. L. Trinh, M. T. Nguyen, and M. D. Phung, ``Multi-goal rapidly exploring random tree with safety and dynamic constraints for UAV cooperative path planning,'' \emph{IEEE Trans. Veh. Technol.}, vol. 74, no. 9, pp. 13446--13457, Sep. 2025, doi: 10.1109/TVT.2025.3560658.
+\bibitem{lavalle} S. M. LaValle and J. J. Kuffner, ``Randomized kinodynamic planning,'' \emph{Int. J. Robot. Res.}, vol. 20, no. 5, pp. 378--400, 2001.
+\bibitem{karaman} S. Karaman and E. Frazzoli, ``Sampling-based algorithms for optimal motion planning,'' \emph{Int. J. Robot. Res.}, vol. 30, no. 7, pp. 846--894, 2011.
+\bibitem{nasir} J. Nasir \emph{et al.}, ``RRT*-SMART: A rapid convergence implementation of RRT*,'' \emph{Int. J. Adv. Robot. Syst.}, vol. 10, Art. no. 299, 2013.
+\bibitem{ding} X. C. Ding, A. R. Rahmani, and M. Egerstedt, ``Multi-UAV convoy protection: An optimal approach to path planning and coordination,'' \emph{IEEE Trans. Robot.}, vol. 26, no. 2, pp. 256--268, Apr. 2010.
+\bibitem{manyam} S. G. Manyam, S. Rathinam, D. Casbeer, and E. Garcia, ``Tightly bounding the shortest Dubins paths through a sequence of points,'' \emph{J. Intell. Robot. Syst.}, vol. 88, no. 2, pp. 495--511, 2017.
+\bibitem{palmieri} L. Palmieri, S. Koenig, and K. O. Arras, ``RRT-based nonholonomic motion planning using any-angle path biasing,'' in \emph{Proc. IEEE Int. Conf. Robot. Autom. (ICRA)}, 2016, pp. 2775--2781.
+\bibitem{qi} J. Qi, Q. Yuan, C. Wang, X. Du, F. Du, and A. Ren, ``Path planning and collision avoidance based on the RRT*FN framework for a robotic manipulator in various scenarios,'' \emph{Complex Intell. Syst.}, vol. 9, pp. 7475--7494, 2023.
+\bibitem{code} T. H. Khuat \emph{et al.}, ``multi-target\_RRT,'' GitHub repository. [Online]. Available: \url{https://github.com/duynamrcv/multi-target_RRT}
+\bibitem{kothari} M. Kothari and I. Postlethwaite, ``A probabilistically robust path planning algorithm for UAVs using rapidly-exploring random trees,'' \emph{J. Intell. Robot. Syst.}, vol. 71, pp. 231--253, 2013.
+\bibitem{phung} M. D. Phung and Q. P. Ha, ``Safety-enhanced UAV path planning with spherical vector-based particle swarm optimization,'' \emph{Appl. Soft Comput.}, vol. 107, Art. no. 107376, Aug. 2021.
+\end{thebibliography}
+
+\end{document}
